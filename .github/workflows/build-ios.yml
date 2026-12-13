@@ -52,7 +52,7 @@ jobs:
         env:
           NICK: ${{ github.event.inputs.nickname || 'fuckcensor' }}
         run: |
-          #cd FuckCensor-ios      # <--- ДОБАВЬ ЭТУ СТРОКУ
+          cd FuckCensor-ios      # <--- ДОБАВЬ ЭТУ СТРОКУ
           echo "Replacing yourname → $NICK"
           sed -i '' "s/yourname/$NICK/g" \
             project.yml \
