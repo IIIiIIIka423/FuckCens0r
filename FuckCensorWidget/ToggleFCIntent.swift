@@ -16,7 +16,7 @@ struct ToggleFCIntent: AppIntent {
     func perform() async throws -> some IntentResult {
         await FCTunnelController.shared.toggle()
         // Обновить виджет, чтобы он сразу отразил новый статус.
-        WidgetCenter.shared.reloadTimelines(forKind: "FuckCensorWidget")
+        WidgetCenter.shared.reloadTimelines(ofKind: "FuckCensorWidget")
         return .result()
     }
 }
