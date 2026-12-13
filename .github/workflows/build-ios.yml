@@ -31,7 +31,7 @@ permissions:
 jobs:
   build:
     name: Build FuckCensor.ipa (unsigned)
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
 
       - name: Checkout
