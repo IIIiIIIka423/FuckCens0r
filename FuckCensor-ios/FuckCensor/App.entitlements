@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- App Group: общий файловый контейнер + UserDefaults с Network Extension -->
+    <key>com.apple.security.application-groups</key>
+    <array>
+        <string>group.ru.yourname.fuckcensor</string>
+    </array>
+    <!-- Keychain access group: общий доступ к ключам leaf (для runtime-fallback RootCA) -->
+    <key>keychain-access-groups</key>
+    <array>
+        <string>$(AppIdentifierPrefix)group.fc</string>
+    </array>
+    <!-- Network Extension: App Proxy provider. Требует ПЛАТНОГО Apple Developer ($99/год). -->
+    <key>com.apple.developer.networking.networkextension</key>
+    <array>
+        <string>app-proxy-provider</string>
+    </array>
+</dict>
+</plist>
