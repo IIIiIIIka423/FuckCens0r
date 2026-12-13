@@ -37,12 +37,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Select Xcode 15
+      - name: Select Xcode
         run: |
-          ls /Applications | grep -i xcode
-          sudo xcode-select -s "$(dirname $(dirname $ dirname $(xcrun --find xcodebuild))))"
+          sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
           xcodebuild -version
-          xcodebuild -showsdks | grep -i ios
 
       - name: Install xcodegen
         run: |
