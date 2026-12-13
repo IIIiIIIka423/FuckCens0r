@@ -1,0 +1,157 @@
+# build.yml — сборка FuckCensor.ipa БЕЗ своего Mac.
+#
+# GitHub Actions поднимает macOS-runner (Xcode 15), генерирует .xcodeproj через
+# XcodeGen и собирает НЕПОДПИСАННЫЙ .app → упаковывает в .ipa. Скачиваешь артефакт,
+# подписываешь своим Apple ID через Sideloadly/AltStore на Windows (или любом компе)
+# и ставишь на устройство. Mac не нужен нигде.
+#
+# Запуск: Actions → «build-ios» → Run workflow → (по желанию) впиши свой ник.
+# Триггерится также на push в main. Бесплатно для публичного репо.
+#
+# ⚠️ Network Extension entitlement: для sideload через бесплатный Apple ID (7-дневный
+# сертификат) entitlement com.apple.developer.networking.networkextension может быть
+# отклонён при подписи. Гарантированно работает только с платным Apple Developer
+# Program ($99/год) — это ограничение Apple, не обходится. См. BUILD.md.
+
+name: build-ios
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+    inputs:
+      nickname:
+        description: 'Ник для bundle id (замена yourname). По умолчанию fuckcensor.'
+        required: false
+        default: 'fuckcensor'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build FuckCensor.ipa (unsigned)
+    runs-on: macos-14
+    steps:
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select Xcode 15
+        run: |
+          ls /Applications | grep -i xcode
+          sudo xcode-select -s "$(dirname $(dirname $(xcrun --find xcodebuild)))"
+          xcodebuild -version
+          xcodebuild -showsdks | grep -i ios
+
+      - name: Install xcodegen
+        run: |
+          brew update >/dev/null
+          brew install xcodegen
+          xcodegen --version
+
+      - name: Substitute nickname (yourname → nick)
+        env:
+          NICK: ${{ github.event.inputs.nickname || 'fuckcensor' }}
+        run: |
+          echo "Replacing yourname → $NICK"
+          sed -i '' "s/yourname/$NICK/g" \
+            project.yml \
+            FuckCensorCore/SharedConfig.swift \
+            FuckCensor/VPNManager.swift \
+            FuckCensor/Info.plist \
+            FuckCensor/App.entitlements \
+            FuckCensorProxy/Proxy.entitlements \
+            FuckCensorWidget/FCTunnelController.swift \
+            FuckCensorWidget/Widget.entitlements
+          echo "Bundle id: ru.$NICK.fuckcensor (+ .proxy, + .widget)"
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: List schemes (sanity)
+        run: |
+          xcodebuild -list -project FuckCensor.xcodeproj
+
+      - name: Build (unsigned — no signing in CI)
+        id: xcodebuild
+        continue-on-error: true
+        run: |
+          set +e
+          set -o pipefail
+          xcodebuild \
+            -project FuckCensor.xcodeproj \
+            -scheme FuckCensor \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            ENABLE_USER_SCRIPT_SANDBOXING=NO \
+            build 2>&1 | tee build.log
+          EXIT=${PIPESTATUS[0]}
+          echo "exit=$EXIT" >> "$GITHUB_OUTPUT"
+          echo "### xcodebuild exit: $EXIT"
+          exit 0   # не роняем job сразу — упакуем логи
+
+      - name: Show built products
+        if: steps.xcodebuild.outputs.exit == '0'
+        run: |
+          find build/Build/Products -maxdepth 3 -type d -name '*.app' -o -name '*.appex'
+          echo "---"
+          APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name 'FuckCensor.app' | head -1)
+          echo "Main app: $APP"
+          if [ -n "$APP" ]; then
+            echo "PlugIns (extensions embedded):"
+            ls -la "$APP/PlugIns" 2>/dev/null || echo "  PlugIns отсутствует — виджет/прокси НЕ встроены"
+          fi
+
+      - name: Package .ipa
+        if: steps.xcodebuild.outputs.exit == '0'
+        run: |
+          APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name 'FuckCensor.app' | head -1)
+          if [ -z "$APP" ]; then echo "FuckCensor.app не найден — не могу упаковать"; exit 1; fi
+          rm -rf Payload meta
+          mkdir -p Payload meta
+          cp -R "$APP" Payload/
+          # Дамп entitlements (для отладки подписи локально)
+          for ex in "$APP" "$APP/PlugIns"/*.appex; do
+            [ -e "$ex" ] || continue
+            name=$(basename "$ex")
+            codesign -d --entitlements - --xml "$ex" 2>/dev/null > "meta/$name.entitlements.plist" || true
+          done
+          zip -qr "FuckCensor-unsigned.ipa" Payload meta
+          ls -la "FuckCensor-unsigned.ipa"
+          echo "SHA256=$(shasum -a 256 FuckCensor-unsigned.ipa | awk '{print $1}')"
+
+      - name: Upload .ipa artifact
+        if: steps.xcodebuild.outputs.exit == '0'
+        uses: actions/upload-artifact@v4
+        with:
+          name: FuckCensor-unsigned-ipa
+          path: |
+            FuckCensor-unsigned.ipa
+            meta/*.entitlements.plist
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload build log (always, даже при ошибке)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log-${{ github.run_id }}
+          path: |
+            build.log
+            build/**/*.log
+            build/Build/Products/Release-iphoneos/**/*.app
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Fail job if the build itself failed
+        if: steps.xcodebuild.outputs.exit != '0'
+        run: |
+          echo "::error::xcodebuild упал (exit ${{ steps.xcodebuild.outputs.exit }}). Скачай артефакт build-log-* и посмотри build.log."
+          exit 1
