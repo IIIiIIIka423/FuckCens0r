@@ -40,7 +40,7 @@ jobs:
       - name: Select Xcode 15
         run: |
           ls /Applications | grep -i xcode
-          sudo xcode-select -s "$(dirname $(dirname $(xcrun --find xcodebuild)))"
+          sudo xcode-select -s "$(dirname $(dirname $ dirname $(xcrun --find xcodebuild))))"
           xcodebuild -version
           xcodebuild -showsdks | grep -i ios
 
