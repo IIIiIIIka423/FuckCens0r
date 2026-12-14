@@ -1,3 +1,4 @@
+
 //  CertAuthority.swift
 //  FuckCensorCore — загрузка CA и leaf-сертификатов для MITM.
 //
@@ -46,10 +47,17 @@ public enum CertAuthority {
 
     // MARK: - Bundle (openssl)
 
-    /// sec_identity_t напрямую из bundle leaf-сертификата + ключа (in-memory).
-    /// sec_identity_create(cert, key) строит Network-framework identity без SecIdentity-
-    /// посредника: SecIdentityCreate убран на iOS, а SecIdentityCreateWithCertificate
-    /// требует ключ в keychain. host — для совместимости; bundle-leaf один на все хосты.
+    /// sec_identity_t из bundle leaf-сертификата + ключа (openssl).
+    ///
+    /// Apple Developer (Network framework): `sec_identity_create(_ identity: SecIdentity) -> sec_identity_t?`
+    /// принимает ОДИН SecIdentity — прямого API вида (cert, key) НЕТ (есть лишь
+    /// `sec_identity_create_with_certificates(SecIdentity, CFArray)` для добивки цепочки).
+    ///
+    /// Значит нужен SecIdentity. `SecIdentityCreateWithCertificate(_, cert, &identity)` (Security,
+    /// macOS 10.5+/iOS) создаёт его, НО ищет приватный ключ в keychain по сертификату —
+    /// in-memory ключ из bundle он не найдёт. Поэтому bundle-ключ (SEC1 DER от openssl)
+    /// сначала импортируем в keychain (SecKeyCreateWithData + kSecAttrIsPermanent + общий
+    /// access-group), и тогда SecIdentityCreateWithCertificate его найдёт.
     private static func secIdentityFromBundle(host: String) -> sec_identity_t? {
         guard let certURL = Bundle.main.url(forResource: "leaf", withExtension: "der"),
               let keyURL = Bundle.main.url(forResource: "leaf-key", withExtension: "der"),
@@ -57,32 +65,41 @@ public enum CertAuthority {
               let keyDER = try? Data(contentsOf: keyURL),
               let cert = SecCertificateCreateWithData(nil, certDER as CFData) else { return nil }
 
-        // SEC1 ECPrivateKey DER → SecKey. Это формат, который отдаёт SecKeyCopyExternalRepresentation,
-        // значит SecKeyCreateWithData его принимает.
+        // SEC1 ECPrivateKey DER → SecKey + persist в keychain (kSecAttrIsPermanent), чтобы
+        // SecIdentityCreateWithCertificate нашёл ключ. SEC1 DER — это формат, который отдаёт
+        // SecKeyCopyExternalRepresentation, значит SecKeyCreateWithData его принимает
+        // (Apple: kSecAttrIsPermanent — «store the key in the default keychain»).
         let attrs: [String: Any] = [
             kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
             kSecAttrKeyClass as String: kSecAttrKeyClassPrivate,
             kSecAttrKeySizeInBits as String: 256,
+            kSecAttrIsPermanent as String: true,
+            kSecAttrLabel as String: "fc.leaf.bundle." + host,
+            kSecAttrAccessGroup as String: RootCA.keychainAccessGroup,
         ]
         var error: Unmanaged<CFError>?
-        guard let key = SecKeyCreateWithData(keyDER as CFData, attrs as CFDictionary, &error) else {
-            NSLog("[FC] SecKeyCreateWithData failed: \(error?.takeRetainedValue().localizedDescription ?? "?") — fallback на RootCA")
+        guard SecKeyCreateWithData(keyDER as CFData, attrs as CFDictionary, &error) != nil else {
+            NSLog("[FC] SecKeyCreateWithData (bundle import) failed: \(error?.takeRetainedValue().localizedDescription ?? "?") — fallback на RootCA")
             return nil
         }
-        return sec_identity_create(cert, key)
+
+        // SecIdentityCreateWithCertificate(allocator, cert, &identity) -> OSStatus.
+        // Ищет приватный ключ в keychain по сертификату; errSecSuccess — ключ найден.
+        var identity: SecIdentity?
+        let status = SecIdentityCreateWithCertificate(kCFAllocatorDefault, cert, &identity)
+        guard status == errSecSuccess, let identity = identity else {
+            NSLog("[FC] SecIdentityCreateWithCertificate failed (osStatus \(status)) — fallback на RootCA")
+            return nil
+        }
+        return sec_identity_create(identity)
     }
 
     /// sec_identity_t для NWParameters TLS (Network.framework).
-    /// Сначала bundle (sec_identity_create из in-memory cert+key), затем RootCA
-    /// (SecIdentity из keychain → извлечь cert+key → sec_identity_create).
+    /// Сначала bundle (openssl cert+key → keychain import → SecIdentity → sec_identity_create),
+    /// затем RootCA (SecIdentity из keychain → sec_identity_create).
     public static func secIdentity(forHost host: String = "api.music.yandex.net") -> sec_identity_t? {
         if let id = secIdentityFromBundle(host: host) { return id }
         guard let identity = RootCA.shared.leafIdentity(forHost: host) else { return nil }
-        var cert: SecCertificate?
-        var key: SecKey?
-        SecIdentityCopyCertificate(identity, &cert)
-        SecIdentityCopyPrivateKey(identity, &key)
-        if let c = cert, let k = key { return sec_identity_create(c, k) }
-        return nil
+        return sec_identity_create(identity)
     }
 }
