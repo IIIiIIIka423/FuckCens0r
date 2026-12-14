@@ -409,7 +409,7 @@ public final class SubstitutionEngine {
     /// reviveAlbum (строки 626–645): оживляем удалённый альбом ({id, error:'not-found'}).
     private func reviveAlbum(_ a: NSMutableDictionary, id: String) {
         ghostTrackIds.insert(id) // не совсем трек, но пометим для диагностики
-        a.removeValue(forKey: "error")
+        a.removeObject(forKey: "error")
         // customWave.title как запасное название
         if a["title"] == nil, let wave = a["customWave"] as? [String: Any], let t = wave["title"] as? String {
             a["title"] = t
@@ -459,7 +459,7 @@ public final class SubstitutionEngine {
         if unblock {
             if (t["available"] as? Bool) == false || t["error"] != nil { ghostTrackIds.insert(id) }
             t["available"] = true
-            t.removeValue(forKey: "error")
+            t.removeObject(forKey: "error")
             // storageDir чистим, чтобы клиент не пытался качать зацензуренный файл
             t["storageDir"] = ""
         }
@@ -548,7 +548,7 @@ public final class SubstitutionEngine {
                 line = String(line[line.index(after: r)...]).trimmingCharacters(in: .whitespaces)
                 tagged = true
             }
-            if tagged && line.isEmpty && raw.contains(":") && !raw.range(of: #"[0-9]:[0-9]"#, options: .regularExpression) != nil {
+            if tagged && line.isEmpty && raw.contains(":") && raw.range(of: #"[0-9]:[0-9]"#, options: .regularExpression) == nil {
                 continue
             }
             out.append(line)
