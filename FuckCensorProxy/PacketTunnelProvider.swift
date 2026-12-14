@@ -95,10 +95,11 @@ final class PacketTunnelProvider: NEAppProxyProvider {
         weak var weakConn: NWConnection? = conn
         let up: () -> Void = { [weak self] in
             guard let self = self else { return }
-            flow.readWithCompletionHandler { data, isEOF in
+            flow.readData { data, error in
                 if let data = data, !data.isEmpty {
                     weakConn?.send(content: data, completion: .contentProcessed { _ in up() })
-                } else if isEOF {
+                } else if data == nil {
+                    // data == nil (EOF: клиент закрыл поток) либо error — half-close upstream
                     weakConn?.send(content: nil, completion: .contentProcessed { _ in })
                 } else { up() }
             }
@@ -107,7 +108,7 @@ final class PacketTunnelProvider: NEAppProxyProvider {
             guard let self = self else { return }
             conn.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { data, _, _, err in
                 if let data = data, !data.isEmpty {
-                    flow.write(data, withCompletionHandler: { ok in if ok { down() } })
+                    flow.write(data, withCompletionHandler: { err in if err == nil { down() } })
                 } else if err != nil { flow.closeWriteWithError(nil) }
                 else { down() }
             }
@@ -160,10 +161,12 @@ final class PlainPipe {
         guard let conn = conn else { return }
         let up: () -> Void = { [weak self] in
             guard let self = self else { return }
-            self.flow.readWithCompletionHandler { data, isEOF in
+            self.flow.readData { data, error in
                 if let data = data, !data.isEmpty {
                     conn.send(content: data, completion: .contentProcessed { _ in up() })
-                } else if isEOF {
+                } else {
+                    // data == nil (EOF: клиент закрыл поток), либо error, либо пустой буфер —
+                    // закрываем запись в upstream (send nil = half-close).
                     conn.send(content: nil, completion: .contentProcessed { _ in })
                 }
             }
