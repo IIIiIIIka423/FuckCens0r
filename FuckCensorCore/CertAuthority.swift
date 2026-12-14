@@ -18,7 +18,9 @@ public enum CertAuthority {
     /// SecIdentity для TLS-слушателя: leaf-сертификат + его приватный ключ.
     /// Источник: bundle-ресурсы (openssl) → fallback RootCA (runtime).
     public static func leafIdentity(forHost host: String = "api.music.yandex.net") -> SecIdentity? {
-        if let id = identityFromBundle(host: host) { return id }
+        // SecIdentityCreate убран на iOS; из in-memory bundle-ключа SecIdentity не создать
+        // (SecIdentityCreateWithCertificate ищет ключ в keychain). Bundle-путь отдаёт
+        // sec_identity_t напрямую через secIdentity(forHost:) ниже. Здесь — только RootCA (keychain).
         return RootCA.shared.leafIdentity(forHost: host)
     }
 
@@ -40,11 +42,15 @@ public enum CertAuthority {
     }
 
     /// Готов ли CA (есть leaf-identity) — для статуса в UI.
-    public static var isReady: Bool { leafIdentity() != nil }
+    public static var isReady: Bool { secIdentity() != nil }
 
     // MARK: - Bundle (openssl)
 
-    private static func identityFromBundle(host: String) -> SecIdentity? {
+    /// sec_identity_t напрямую из bundle leaf-сертификата + ключа (in-memory).
+    /// sec_identity_create(cert, key) строит Network-framework identity без SecIdentity-
+    /// посредника: SecIdentityCreate убран на iOS, а SecIdentityCreateWithCertificate
+    /// требует ключ в keychain. host — для совместимости; bundle-leaf один на все хосты.
+    private static func secIdentityFromBundle(host: String) -> sec_identity_t? {
         guard let certURL = Bundle.main.url(forResource: "leaf", withExtension: "der"),
               let keyURL = Bundle.main.url(forResource: "leaf-key", withExtension: "der"),
               let certDER = try? Data(contentsOf: certURL),
@@ -63,12 +69,15 @@ public enum CertAuthority {
             NSLog("[FC] SecKeyCreateWithData failed: \(error?.takeRetainedValue().localizedDescription ?? "?") — fallback на RootCA")
             return nil
         }
-        return SecIdentityCreate(kCFAllocatorDefault, cert, key)
+        return sec_identity_create(cert, key)
     }
 
-    /// sec_identity_t для NWParameters TLS (Network.framework). Из SecIdentity.
+    /// sec_identity_t для NWParameters TLS (Network.framework).
+    /// Сначала bundle (sec_identity_create из in-memory cert+key), затем RootCA
+    /// (SecIdentity из keychain → извлечь cert+key → sec_identity_create).
     public static func secIdentity(forHost host: String = "api.music.yandex.net") -> sec_identity_t? {
-        guard let identity = leafIdentity(forHost: host) else { return nil }
+        if let id = secIdentityFromBundle(host: host) { return id }
+        guard let identity = RootCA.shared.leafIdentity(forHost: host) else { return nil }
         var cert: SecCertificate?
         var key: SecKey?
         SecIdentityCopyCertificate(identity, &cert)
