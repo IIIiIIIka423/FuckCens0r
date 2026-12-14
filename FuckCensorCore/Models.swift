@@ -83,18 +83,18 @@ public struct ListObject: Decodable {
         v = try? c.decode(String.self, forKey: AnyKey(stringValue: "v"))
         durationMs = try? c.decode(Int.self, forKey: AnyKey(stringValue: "durationMs"))
         for key in c.allKeys {
-            if let s = key.stringValue { extra[s] = try? c.decode(AnyCodable.self, forKey: key) }
+            extra[key.stringValue] = try? c.decode(AnyCodable.self, forKey: key)
         }
     }
 }
 
 /// Ключ декодирования, принимающий и строку, и число (id в JSON бывают числами).
+/// CodingKey требует stringValue: String (не optional) и init?(intValue:).
 public struct AnyKey: CodingKey {
-    public var stringValue: String?
+    public var stringValue: String
     public var intValue: Int?
     public init(stringValue: String) { self.stringValue = stringValue; self.intValue = Int(stringValue) }
     public init?(intValue: Int) { self.intValue = intValue; self.stringValue = String(intValue) }
-    public init(stringValue: String?, intValue: Int?) { self.stringValue = stringValue; self.intValue = intValue }
 }
 
 /// Запись хранилища: urlTemplate + tracks{ id → value } + trackIds[].
