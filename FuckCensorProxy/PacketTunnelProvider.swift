@@ -22,7 +22,7 @@ final class PacketTunnelProvider: NEAppProxyProvider {
     private var plainPipes: [ObjectIdentifier: PlainPipe] = [:]
     private let queue = DispatchQueue(label: "fc.proxy.provider")
 
-    override func start(options: [String: NSObject]?, completionHandler: @escaping (Bool) -> Void) {
+    override func startProxy(options: [String: Any]?, completionHandler: @escaping (Error?) -> Void) {
         // 1. Движок подмены + синхронизация базы (кэш уже подгружен EngineProvider.shared).
         EngineProvider.shared.dataClient.start()
 
@@ -39,10 +39,10 @@ final class PacketTunnelProvider: NEAppProxyProvider {
             SharedConfig.sharedDefaults.set(error.localizedDescription, forKey: SharedConfig.keyLastMitmError)
             NSLog("[FC] ProxyServer не стартовал: \(error.localizedDescription). Работаем как plain-прокси.")
         }
-        completionHandler(true)
+        completionHandler(nil)
     }
 
-    override func stop(with reason: NEProviderStopReason, completionHandler: @escaping () -> Void) {
+    override func stopProxy(with reason: NEProviderStopReason, completionHandler: @escaping () -> Void) {
         proxyServer?.stop(); proxyServer = nil
         plainPipes.values.forEach { $0.stop() }; plainPipes.removeAll()
         EngineProvider.shared.dataClient.stop()
@@ -51,10 +51,13 @@ final class PacketTunnelProvider: NEAppProxyProvider {
     }
 
     /// Новый TCP-поток приложения Яндекс Музыки.
-    override func handleNewFlow(_ flow: NEFlow) -> Bool {
+    override func handleNewFlow(_ flow: NEAppProxyFlow) -> Bool {
         guard let tcp = flow as? NEAppProxyTCPFlow else { return false }
-        let host = hostString(tcp.remoteEndpoint)
-        let port = portInt(tcp.remoteEndpoint)
+        // remoteEndpoint — NetworkExtension.NWEndpoint (абстрактный ObjC-класс, пустое тело);
+        // host/port доступны через подкласс NWHostEndpoint (hostname: String, port: String — Apple).
+        let remote = tcp.remoteEndpoint as? NWHostEndpoint
+        let host = remote?.hostname
+        let port = Int(remote?.port ?? "0") ?? 0
 
         if let host = host, SharedConfig.interceptedHosts.contains(host), port == 443, let server = proxyServer {
             queue.async { self.handleMITM(flow: tcp, server: server) }
@@ -116,20 +119,7 @@ final class PacketTunnelProvider: NEAppProxyProvider {
         up(); down()
     }
 
-    // MARK: - Извлечение host/port из NWEndpoint
-
-    private func hostString(_ endpoint: NWEndpoint) -> String? {
-        if case .hostPort(let host, _) = endpoint {
-            if case .name(let name, _) = host { return name }
-            if case .ipv4(let addr) = host { return "\(addr)" }
-            if case .ipv6(let addr) = host { return "\(addr)" }
-        }
-        return nil
-    }
-    private func portInt(_ endpoint: NWEndpoint) -> Int {
-        if case .hostPort(_, let port) = endpoint, case .port(let p) = port { return Int(p.rawValue) }
-        return 0
-    }
+    // host/port извлекаются в handleNewFlow через NWHostEndpoint (подкласс NetworkExtension.NWEndpoint).
 }
 
 // MARK: - PlainPipe: прямой pipe для не-Yandex трафика
