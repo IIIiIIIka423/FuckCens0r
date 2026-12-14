@@ -51,9 +51,12 @@ public final class RootCA {
     /// SecIdentity для хоста (leaf-сертификат + его приватный ключ). Для TLS-handshake.
     public func leafIdentity(forHost host: String) -> SecIdentity? {
         guard let certDER = loadLeafDer(host: host),
-              let cert = SecCertificateCreateWithData(nil, certDER as CFData),
-              let key = loadLeafKey(host: host) else { return nil }
-        return SecIdentityCreate(kCFAllocatorDefault, cert, key)
+              let cert = SecCertificateCreateWithData(nil, certDER as CFData) else { return nil }
+        // SecIdentityCreate убран в новых SDK. SecIdentityCreateWithCertificate создаёт identity,
+        // находя приватный ключ в keychain по сертификату (ключ сохранён с kSecAttrIsPermanent + access group).
+        var identity: SecIdentity?
+        let status = SecIdentityCreateWithCertificate(kCFAllocatorDefault, cert, &identity)
+        return status == errSecSuccess ? identity : nil
     }
 
     // MARK: - Генерация
