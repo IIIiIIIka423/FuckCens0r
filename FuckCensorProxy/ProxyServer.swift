@@ -105,7 +105,7 @@ final class ProxyServer {
     private func forward(host: String, req: HTTPRequest, completion: @escaping (HTTPResponse?) -> Void) {
         let tls = NWProtocolTLS.Options()
         sec_protocol_options_set_tls_server_name(tls.securityProtocolOptions, host)
-        sec_protocol_options_append_tls_application_protocol(tls.securityProtocolOptions, "http/1.1")
+        sec_protocol_options_set_tls_application_protocols(tls.securityProtocolOptions, ["http/1.1"] as CFArray)
         let params = NWParameters(tls: tls, tcp: NWProtocolTCP.Options())
         let upstream = NWConnection(host: .init(host), port: 443, using: params)
         upstream.stateUpdateHandler = { state in
@@ -165,7 +165,7 @@ final class ProxyServer {
         // TLS-ошибка при handshake = приложение отвергло наш сертификат.
         let msg: String
         switch error {
-        case .tls(let status): msg = "TLS handshake (osStatus \(status.rawValue))"
+        case .tls(let status): msg = "TLS handshake (osStatus \(status))"
         default: msg = error.debugDescription
         }
         SharedConfig.sharedDefaults.set(msg, forKey: SharedConfig.keyLastMitmError)
