@@ -49,14 +49,49 @@ public final class RootCA {
     }
 
     /// SecIdentity для хоста (leaf-сертификат + его приватный ключ). Для TLS-handshake.
+    ///
+    /// На iOS `SecIdentityCreateWithCertificate` недоступен (macOS-only). Но при генерации
+    /// (generateAll/ensureLeafs) leaf-ключ сохранён в keychain с kSecAttrIsPermanent, а leaf-DER
+    /// мы только что превратили в SecCertificate. Если сертификат и ключ связаны в keychain,
+    /// то SecItemCopyMatching с kSecClass=kSecClassIdentity + kSecMatchItemList=[cert] вернёт
+    /// готовый SecIdentity (Apple: «Use kSecClassIdentity … identity combines a certificate
+    /// and its associated private key», kSecMatchItemList ограничивает поиск конкретным cert).
     public func leafIdentity(forHost host: String) -> SecIdentity? {
         guard let certDER = loadLeafDer(host: host),
               let cert = SecCertificateCreateWithData(nil, certDER as CFData) else { return nil }
-        // SecIdentityCreate убран в новых SDK. SecIdentityCreateWithCertificate создаёт identity,
-        // находя приватный ключ в keychain по сертификату (ключ сохранён с kSecAttrIsPermanent + access group).
-        var identity: SecIdentity?
-        let status = SecIdentityCreateWithCertificate(kCFAllocatorDefault, cert, &identity)
-        return status == errSecSuccess ? identity : nil
+
+        // 1) Если cert+key уже связаны в keychain → SecItemCopyMatching вернёт SecIdentity напрямую.
+        let q: [String: Any] = [
+            kSecClass as String: kSecClassIdentity,
+            kSecMatchItemList as String: [cert],
+            kSecReturnRef as String: true,
+            kSecAttrAccessGroup as String: RootCA.keychainAccessGroup,
+        ]
+        var item: CFTypeRef?
+        if SecItemCopyMatching(q as CFDictionary, &item) == errSecSuccess,
+           let identity = item as? SecIdentity {
+            return identity
+        }
+
+        // 2) На iOS без MDM-управляемого trust leaf-сертификат, положенный в keychain через
+        //    SecCertificateAddToKeychain, обычно НЕ связывается с ключом автоматически (для этого
+        //    и нужен был SecIdentityCreateWithCertificate, которого на iOS нет). Поэтому fallback:
+        //    явно кладём сертификат в keychain (если ещё не там) и повторяем поиск identity.
+        let addCert: [String: Any] = [
+            kSecClass as String: kSecClassCertificate,
+            kSecValueRef as String: cert,
+            kSecAttrAccessGroup as String: RootCA.keychainAccessGroup,
+        ]
+        let addStatus = SecItemAdd(addCert as CFDictionary, nil)
+        if addStatus == errSecSuccess || addStatus == errSecDuplicateItem {
+            var item2: CFTypeRef?
+            if SecItemCopyMatching(q as CFDictionary, &item2) == errSecSuccess,
+               let identity = item2 as? SecIdentity {
+                return identity
+            }
+        }
+        NSLog("[FC] RootCA.leafIdentity: SecItemCopyMatching(kSecClassIdentity) не нашёл identity для \(host) (cert add osStatus=\(addStatus)). MITM fallback невозможен на этом устройстве.")
+        return nil
     }
 
     // MARK: - Генерация
