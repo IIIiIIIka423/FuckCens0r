@@ -105,7 +105,10 @@ final class ProxyServer {
     private func forward(host: String, req: HTTPRequest, completion: @escaping (HTTPResponse?) -> Void) {
         let tls = NWProtocolTLS.Options()
         sec_protocol_options_set_tls_server_name(tls.securityProtocolOptions, host)
-        sec_protocol_options_set_tls_application_protocols(tls.securityProtocolOptions, ["http/1.1"] as CFArray)
+        // ALPN: Apple Network framework API — sec_protocol_options_add_tls_application_protocol
+        // (sec_protocol_options_t, UnsafePointer<CChar>); по одному протоколу за вызов.
+        // Множественного _set_tls_application_protocols в SDK НЕТ.
+        sec_protocol_options_add_tls_application_protocol(tls.securityProtocolOptions, "http/1.1")
         let params = NWParameters(tls: tls, tcp: NWProtocolTCP.Options())
         let upstream = NWConnection(host: .init(host), port: 443, using: params)
         upstream.stateUpdateHandler = { state in
