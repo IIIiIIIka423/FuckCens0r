@@ -71,7 +71,7 @@ public enum CertAuthority {
         let status = SecPKCS12Import(p12Data as CFData, options as CFDictionary, &importedItems)
         guard status == errSecSuccess,
               let items = importedItems as? [[String: Any]],
-              let identity = items.first?[kSecImportItemIdentity as String] as? SecIdentity else {
+              let identity = items.first?[kSecImportItemIdentity as String] as! SecIdentity else {
             NSLog("[FC] SecPKCS12Import failed (osStatus \(status)) — fallback на RootCA")
             return nil
         }
