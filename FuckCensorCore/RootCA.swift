@@ -69,7 +69,7 @@ public final class RootCA {
         ]
         var item: CFTypeRef?
         if SecItemCopyMatching(q as CFDictionary, &item) == errSecSuccess,
-           let identity = item as? SecIdentity {
+           let identity = item as! SecIdentity {
             return identity
         }
 
@@ -86,7 +86,7 @@ public final class RootCA {
         if addStatus == errSecSuccess || addStatus == errSecDuplicateItem {
             var item2: CFTypeRef?
             if SecItemCopyMatching(q as CFDictionary, &item2) == errSecSuccess,
-               let identity = item2 as? SecIdentity {
+               let identity = item2 as! SecIdentity {
                 return identity
             }
         }
