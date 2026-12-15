@@ -52,7 +52,7 @@ targets:
       - Certs/ca.pem
       - Certs/ca.der
       - Certs/leaf.der
-      - Certs/leaf-key.der
+      - Certs/leaf.p12
     info:
       path: FuckCensor/Info.plist
     entitlements:
@@ -86,7 +86,7 @@ targets:
       - path: FuckCensorCore
     resources:
       - Certs/leaf.der
-      - Certs/leaf-key.der
+      - Certs/leaf.p12
       - Certs/ca.pem
     info:
       path: FuckCensorProxy/Info.plist
