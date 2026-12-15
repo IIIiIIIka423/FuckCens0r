@@ -1,18 +1,3 @@
-# build.yml — сборка FuckCensor.ipa БЕЗ своего Mac.
-#
-# GitHub Actions поднимает macOS-runner (Xcode 15), генерирует .xcodeproj через
-# XcodeGen и собирает НЕПОДПИСАННЫЙ .app → упаковывает в .ipa. Скачиваешь артефакт,
-# подписываешь своим Apple ID через Sideloadly/AltStore на Windows (или любом компе)
-# и ставишь на устройство. Mac не нужен нигде.
-#
-# Запуск: Actions → «build-ios» → Run workflow → (по желанию) впиши свой ник.
-# Триггерится также на push в main. Бесплатно для публичного репо.
-#
-# ⚠️ Network Extension entitlement: для sideload через бесплатный Apple ID (7-дневный
-# сертификат) entitlement com.apple.developer.networking.networkextension может быть
-# отклонён при подписи. Гарантированно работает только с платным Apple Developer
-# Program ($99/год) — это ограничение Apple, не обходится. См. BUILD.md.
-
 name: build-ios
 
 on:
@@ -33,7 +18,6 @@ jobs:
     name: Build FuckCensor.ipa (unsigned)
     runs-on: macos-15
     steps:
-
       - name: Checkout
         uses: actions/checkout@v4
 
@@ -48,11 +32,17 @@ jobs:
           brew install xcodegen
           xcodegen --version
 
+      - name: Generate CA certs
+        run: |
+          bash Scripts/generate-ca.sh
+          echo "--- Certs/ ---"
+          ls -la Certs/ | grep -E 'ca\.(pem|der)|leaf\.der|leaf\.p12' || { echo "сертификаты не сгенерированы"; exit 1; }
+
       - name: Substitute nickname (yourname → nick)
         env:
           NICK: ${{ github.event.inputs.nickname || 'fuckcensor' }}
         run: |
-          #cd FuckCensor-ios      # <--- ДОБАВЬ ЭТУ СТРОКУ
+          #cd FuckCensor-ios
           echo "Replacing yourname → $NICK"
           sed -i '' "s/yourname/$NICK/g" \
             project.yml \
@@ -94,7 +84,7 @@ jobs:
           EXIT=${PIPESTATUS[0]}
           echo "exit=$EXIT" >> "$GITHUB_OUTPUT"
           echo "### xcodebuild exit: $EXIT"
-          exit 0   # не роняем job сразу — упакуем логи
+          exit 0
 
       - name: Show built products
         if: steps.xcodebuild.outputs.exit == '0'
@@ -116,7 +106,6 @@ jobs:
           rm -rf Payload meta
           mkdir -p Payload meta
           cp -R "$APP" Payload/
-          # Дамп entitlements (для отладки подписи локально)
           for ex in "$APP" "$APP/PlugIns"/*.appex; do
             [ -e "$ex" ] || continue
             name=$(basename "$ex")
