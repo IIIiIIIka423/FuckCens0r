@@ -68,15 +68,20 @@ public enum CertAuthority {
             kSecImportExportPassphrase as String: leafP12Passphrase,
         ]
         var importedItems: CFArray?
-        let status = SecPKCS12Import(p12Data as CFData, options as CFDictionary, &importedItems)
+              let status = SecPKCS12Import(p12Data as CFData, options as CFDictionary, &importedItems)
         guard status == errSecSuccess,
-              let items = importedItems as? [[String: Any]],
-              let identity = items.first?[kSecImportItemIdentity as String] as! SecIdentity else {
+              let items = importedItems as? [[String: Any]] else {
             NSLog("[FC] SecPKCS12Import failed (osStatus \(status)) — fallback на RootCA")
             return nil
         }
+
+        guard let rawIdentity = items.first?[kSecImportItemIdentity as String] else {
+            NSLog("[FC] SecPKCS12Import failed (osStatus \(status)) — fallback на RootCA")
+            return nil
+        }
+
+        let identity = rawIdentity as! SecIdentity
         return sec_identity_create(identity)
-    }
 
     /// Passphrase bundle-leaf.p12. Менять вместе с -passout в Scripts/generate-ca.sh.
     private static let leafP12Passphrase = "fcensor-leaf-bundle"
