@@ -68,8 +68,9 @@ public final class RootCA {
             kSecAttrAccessGroup as String: RootCA.keychainAccessGroup,
         ]
         var item: CFTypeRef?
-        if SecItemCopyMatching(q as CFDictionary, &item) == errSecSuccess,
-           let identity = item as! SecIdentity {
+            if SecItemCopyMatching(q as CFDictionary, &item) == errSecSuccess,
+               let rawItem = item {
+            let identity = rawItem as! SecIdentity
             return identity
         }
 
@@ -82,11 +83,10 @@ public final class RootCA {
             kSecValueRef as String: cert,
             kSecAttrAccessGroup as String: RootCA.keychainAccessGroup,
         ]
-        let addStatus = SecItemAdd(addCert as CFDictionary, nil)
-        if addStatus == errSecSuccess || addStatus == errSecDuplicateItem {
-            var item2: CFTypeRef?
+               if addStatus == errSecSuccess || addStatus == errSecDuplicateItem {
             if SecItemCopyMatching(q as CFDictionary, &item2) == errSecSuccess,
-               let identity = item2 as! SecIdentity {
+               let rawItem2 = item2 {
+                let identity = rawItem2 as! SecIdentity
                 return identity
             }
         }
